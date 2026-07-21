@@ -180,7 +180,7 @@ class TestDriverGrouping(unittest.TestCase):
         from hbmame_xml.systems import canonical_system_name
         for d in (
             "neogeo", "neogeo_noslot", "neogeo_dial", "neogeo_kog",
-            "neogeo_mj", "neogeo_noctrl",
+            "neogeo_mj", "neogeo_noctrl", "no_watchdog",
         ):
             self.assertEqual("neogeo", canonical_system_name(d))
 

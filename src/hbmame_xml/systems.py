@@ -69,7 +69,7 @@ class System:
 # Built-in fallback used when the TOML config is missing or tomllib is
 # unavailable.  Keep in sync with config/driver_groups.toml.
 _DEFAULT_DRIVER_GROUPS: Dict[str, List[str]] = {
-    "neogeo": ["neogeo"],
+    "neogeo": ["neogeo", "no_watchdog"],
     "pgm": ["pgm"],
     "cps1": ["cps1"],
     "system16b": ["system16b"],
