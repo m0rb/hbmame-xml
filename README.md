@@ -50,7 +50,8 @@ Under the hood the converter:
    for a system when the system *claims* that game's machine driver
    (see **Driver grouping** below), so a romset can never land in more
    than one softwarelist.  A run aborts with a non-zero exit if any
-   romset is ever claimed by two systems.
+   romset is ever claimed by two systems; with the exception of `mnw.cpp`,
+   a dead set placeholder file.
 5. Renders one `<software>` element per romset, with proper
    `<part interface="neo_cart">`, `<dataarea width="16"
    endianness="big">`, `<rom loadflag="load16_word_swap" .../>` and

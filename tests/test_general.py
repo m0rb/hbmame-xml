@@ -5,6 +5,9 @@ General tests for hbmame-xml parser and converter - not system specific.
 
 from __future__ import annotations
 
+import contextlib
+import io
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -171,6 +174,75 @@ class TestSystemDiscovery(unittest.TestCase):
         from hbmame_xml.systems import SYSTEMS
         self.assertIn("neogeo", SYSTEMS)
         self.assertEqual("SNK Neo-Geo cartridges", SYSTEMS["neogeo"].description)
+
+
+class TestArchiveDriverFile(unittest.TestCase):
+    """mnw.cpp: yield to current drivers"""
+
+    @staticmethod
+    def _set(name, driver, title, crc):
+        return (
+            f'ROM_START( {name} )\n'
+            f'\tROM_REGION( 0x100, "maincpu", 0 )\n'
+            f'\tROM_LOAD( "{crc}.bin", 0x0, 0x100, CRC({crc}) SHA1({"0" * 40}) )\n'
+            f'ROM_END\n'
+            f'GAME( 2026, {name}, 0, {driver}, inp, state, init, ROT0, '
+            f'"hack", "{title}", 0 )\n'
+        )
+
+    def _convert(self, files):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        drivers = root / "hbmame/src/hbmame/drivers"
+        drivers.mkdir(parents=True)
+        for name, text in files.items():
+            (drivers / name).write_text(text, encoding="utf-8")
+        with contextlib.redirect_stderr(io.StringIO()):
+            rc = convert.main([
+                "--source", str(root / "hbmame"),
+                "--system", "all", "--output-dir", str(root / "out"),
+            ])
+        out = root / "out/romset-xml"
+        return rc, {
+            str(p.relative_to(out)): p.read_text(encoding="utf-8")
+            for p in out.rglob("*.xml")
+        }
+
+    def test_live_set_wins_across_systems(self):
+        rc, out = self._convert({
+            "mnw.cpp": self._set("dup", "_1942", "Dead", "aaaaaaaa"),
+            "neogeohb.cpp": self._set("dup", "neogeo", "Live", "bbbbbbbb"),
+        })
+        self.assertEqual(0, rc)
+        self.assertEqual(["neogeo/D/dup.xml"], list(out))
+
+    def test_live_set_wins_within_system(self):
+        rc, out = self._convert({
+            "mnw.cpp": self._set("dup", "pgm", "Dead", "aaaaaaaa"),
+            "pgm.cpp": self._set("dup", "pgm", "Live", "bbbbbbbb"),
+        })
+        self.assertEqual(0, rc)
+        self.assertIn("bbbbbbbb", out["pgm/D/dup.xml"])
+        self.assertIn("Live", out["pgm/D/dup.xml"])
+        self.assertNotIn("Dead", out["pgm/D/dup.xml"])
+
+    def test_archive_only_set_is_kept(self):
+        live = self._set("dup", "pgm", "Gone", "bbbbbbbb")
+        rc, out = self._convert({
+            "mnw.cpp": self._set("dup", "pgm", "Dead", "aaaaaaaa"),
+            "pgm.cpp": "/*\n" + live + "*/\n"
+            + self._set("other", "pgm", "Other", "cccccccc"),
+        })
+        self.assertEqual(0, rc)
+        self.assertIn("aaaaaaaa", out["pgm/D/dup.xml"])
+
+    def test_live_collision_still_fails(self):
+        rc, _ = self._convert({
+            "1942.cpp": self._set("dup", "_1942", "One", "aaaaaaaa"),
+            "neogeohb.cpp": self._set("dup", "neogeo", "Two", "bbbbbbbb"),
+        })
+        self.assertEqual(1, rc)
 
 
 class TestDriverGrouping(unittest.TestCase):

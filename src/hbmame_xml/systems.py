@@ -19,10 +19,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set
 
+from .parser import _ROM_START_PAT, parse_game_macros, strip_cpp_comments
+
 try:  # Python 3.11+
     import tomllib  # type: ignore
 except ModuleNotFoundError:  # pragma: no cover - fallback for <3.11
     tomllib = None  # type: ignore
+
+
+ARCHIVE_DRIVER_FILES = frozenset({"mnw.cpp"})
+
+
+def is_archive_file(relpath: str) -> bool:
+    return Path(relpath).name in ARCHIVE_DRIVER_FILES
 
 
 @dataclass
@@ -47,6 +56,7 @@ class System:
     # what keeps each romset in exactly one softwarelist (e.g. it stops
     # neogeo sets from leaking into playch10).
     claimed_drivers: Set[str] = field(default_factory=set)
+    live_romsets: Set[str] = field(default_factory=set)
 
     def claims(self, driver: str) -> bool:
         """True when *driver* (a GAME() machine field) belongs to this list.
@@ -344,10 +354,17 @@ def discover_machines(source_root: Path) -> Dict[str, System]:
     _GAME_PAT = re.compile(r"\bGAME\s*\(")
     machines: Dict[str, Dict[str, dict]] = {}
     driver_files: Dict[str, Set[str]] = {}
+    live_romsets: Set[str] = set()
 
     for fpath in sorted(hbmame_dir.glob("*.cpp")):
         rel = f"src/hbmame/drivers/{fpath.name}"
         text = fpath.read_text(encoding="utf-8", errors="replace")
+        if not is_archive_file(rel):
+            clean = strip_cpp_comments(text)
+            live_romsets |= (
+                {g.name for g in parse_game_macros(clean)}
+                & set(_ROM_START_PAT.findall(clean))
+            )
         for m in _GAME_PAT.finditer(text):
             open_pos = m.end() - 1
             try:
@@ -433,6 +450,7 @@ def discover_machines(source_root: Path) -> Dict[str, System]:
                 treat_as_parents=list(curated.treat_as_parents),
                 fix_maincpu=curated.fix_maincpu,
                 claimed_drivers=set(drivers),
+                live_romsets=live_romsets,
             )
         else:
             result[canon] = System(
@@ -442,5 +460,6 @@ def discover_machines(source_root: Path) -> Dict[str, System]:
                 source_files=sorted(canon_files[canon]),
                 root_parent_sentinels=sorted(sentinels),
                 claimed_drivers=set(drivers),
+                live_romsets=live_romsets,
             )
     return result

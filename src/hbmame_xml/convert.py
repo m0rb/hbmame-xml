@@ -43,6 +43,7 @@ from .systems import (
     canonical_system_name,
     discover_machines,
     get_system,
+    is_archive_file,
     list_systems,
 )
 
@@ -125,7 +126,10 @@ def convert_system(
         text = path.read_text(encoding="utf-8", errors="replace")
         clean = strip_cpp_comments(text)
         games = parse_game_macros(clean)
+        archived = is_archive_file(relpath)
         for g in games:
+            if archived and g.name in system.live_romsets:
+                continue
             all_games.setdefault(g.name, g)
             if system.claims(g.driver):
                 allowed_rom_names.append(g.name)
@@ -135,8 +139,11 @@ def convert_system(
     for relpath in system.source_files:
         path = source_root / relpath
         roms, games = _read_and_parse(path, global_macros, allowed_rom_names)
+        archived = is_archive_file(relpath)
         for r in roms:
             if r.name in all_roms:
+                continue
+            if archived and r.name in system.live_romsets:
                 continue
             all_roms[r.name] = _apply_system_fixes(r, system)
 
